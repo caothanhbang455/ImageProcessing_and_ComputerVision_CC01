@@ -7,6 +7,12 @@ intentional and match uvdocBenchmark_metric.py and utils.py respectively.
 
 Numerical equivalence must be checked independently against the official
 pinned checkout before calling real-data scores reference verified.
+
+The official ``bilinear_unwarping`` interpolates the predicted backward map
+to the target size with ``align_corners=True``, so it accepts any H x W x 2
+map in normalized coordinates. UVDoc supplies its native (45,31) grid; other
+methods (DocTr, DocGeoNet) supply their final dense normalized backward map.
+Both go through the identical official computation.
 """
 
 import json
@@ -64,6 +70,20 @@ def load_predicted_grid(npz_path : Path, sample_key : str) -> np.ndarray :
     return grid.transpose(1, 2, 0).copy()
 
 
+def load_dense_backward_map(npz_path : Path, sample_key : str) -> np.ndarray :
+    """Read a run_method dense map (H x W x 2) that is already in normalized coordinates."""
+    with np.load(npz_path, allow_pickle=False) as data :
+        if (not {"backward_map", "map_space", "sample_key"}.issubset(data.files)) :
+            raise ValueError(f"Dense map artifact lacks required fields: {npz_path}")
+        if (str(data["map_space"].item()) != "normalized_minus1_plus1" or
+            str(data["sample_key"].item()) != sample_key) :
+            raise ValueError(f"Dense map metadata mismatch: {npz_path}")
+        grid = np.asarray(data["backward_map"], dtype=np.float32)
+    if (grid.ndim != 3 or grid.shape[2] != 2 or min(grid.shape[:2]) < 2 or not np.isfinite(grid).all()) :
+        raise ValueError(f"Dense backward map must be finite H x W x 2; got {grid.shape}")
+    return np.ascontiguousarray(grid)
+
+
 def load_predicted_mat(mat_file : Path) -> np.ndarray :
     import hdf5storage
     data = hdf5storage.loadmat(str(mat_file))
@@ -108,8 +128,8 @@ def warp_synthetic_line(uvmap : np.ndarray, position : int, direction : str,
 def unwarp_synthetic_line(warped : np.ndarray, predicted_bm : np.ndarray,
                           device : str | torch.device = "cpu") -> np.ndarray :
     """Apply official bilinear unwarping at the metric's fixed 1000-pixel canvas."""
-    if (warped.ndim != 3 or warped.shape[2] != 3 or
-        predicted_bm.shape != (45, 31, 2) or not np.isfinite(predicted_bm).all()) :
+    if (warped.ndim != 3 or warped.shape[2] != 3 or predicted_bm.ndim != 3 or predicted_bm.shape[2] != 2 or
+        min(predicted_bm.shape[:2]) < 2 or not np.isfinite(predicted_bm).all()) :
         raise ValueError("Invalid UVDoc warped stripe or predicted backward map")
     # Match official numpy-to-float32 conversion and bilinear_unwarping.
     img_float = warped.astype(np.float64) / 255.0

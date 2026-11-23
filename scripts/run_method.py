@@ -112,11 +112,14 @@ def _git_revision(root : Path) -> str | None :
 
 def run_method(records : list[SampleRecord], method : Callable[[np.ndarray], MethodResult],
                root : str | Path, output_dir : str | Path, method_id : str,
-               config : dict | None = None) -> dict :
+               config : dict | None = None, provenance : dict | None = None,
+               environment : dict | None = None) -> dict :
     """Save a fresh method run compatible with the Stage 3 artifact reader.
 
     The records must belong to one dataset and input variant. Model loading
-    should happen before this call, not once per image.
+    should happen before this call, not once per image. ``provenance`` and
+    ``environment`` add JSON fields (e.g. source commit, checkpoint SHA-256,
+    GPU) to the saved records; they cannot replace the runner's own fields.
     """
     root = project_root(root)
     output = Path(output_dir).expanduser().resolve()
@@ -148,6 +151,16 @@ def run_method(records : list[SampleRecord], method : Callable[[np.ndarray], Met
         raise TypeError("config must be a JSON-compatible dictionary")
     # Validate the configuration before creating a run directory.
     json.dumps(method_config, allow_nan=False)
+    extra_provenance = {} if provenance is None else provenance
+    extra_environment = {} if environment is None else environment
+    reserved = {"provenance" : (extra_provenance, {"method_id", "manifest_sha256", "team_git_revision", "note"}),
+                "environment" : (extra_environment, {"python", "platform", "numpy", "opencv"})}
+    for name, (extra, keys_used) in reserved.items() :
+        if (not isinstance(extra, dict)) :
+            raise TypeError(f"{name} must be a JSON-compatible dictionary")
+        if (keys_used & set(extra)) :
+            raise ValueError(f"{name} cannot override runner fields: {sorted(keys_used & set(extra))}")
+        json.dumps(extra, allow_nan=False)
     if (output.exists()) :
         raise FileExistsError(f"Refusing to overwrite an inference run: {output}")
 
@@ -157,10 +170,11 @@ def run_method(records : list[SampleRecord], method : Callable[[np.ndarray], Met
     method_dir = output / "predictions" / method_id
     _write_json(output / "config.json", {"method_id" : method_id, "method_config" : method_config,
                                           "sample_keys" : keys})
-    _write_json(output / "provenance.json", {"method_id" : method_id, "manifest_sha256" : manifest_sha,
+    _write_json(output / "provenance.json", {**extra_provenance, "method_id" : method_id,
+                                              "manifest_sha256" : manifest_sha,
                                               "team_git_revision" : _git_revision(root),
                                               "note" : "Inference only; no benchmark metric computed"})
-    _write_json(output / "environment.json", {"python" : sys.version.split()[0],
+    _write_json(output / "environment.json", {**extra_environment, "python" : sys.version.split()[0],
                                                "platform" : platform.platform(),
                                                "numpy" : np.__version__, "opencv" : cv2.__version__})
     rows, artifacts = [], []

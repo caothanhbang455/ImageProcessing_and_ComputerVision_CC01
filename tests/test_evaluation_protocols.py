@@ -22,5 +22,9 @@ def test_line_positions_and_input_guards() :
     assert np.all(np.diff(uvdoc.LINE_POSITIONS) > 0)
     with pytest.raises(ValueError) :
         uvdoc.warp_synthetic_line(np.zeros((4, 4, 2)), 1200, "horizontal")
-    with pytest.raises(ValueError) :
-        uvdoc.unwarp_synthetic_line(np.zeros((10, 10, 3)), np.ones((3, 3, 2)))
+    # Any finite H x W x 2 normalized map is valid (official bilinear_unwarping
+    # interpolates it); malformed maps are still rejected.
+    for bad in (np.ones((3, 3, 3)), np.full((3, 3, 2), np.nan), np.ones((1, 5, 2))) :
+        with pytest.raises(ValueError) :
+            uvdoc.unwarp_synthetic_line(np.zeros((10, 10, 3), dtype=np.uint8), bad)
+    assert uvdoc.unwarp_synthetic_line(np.zeros((10, 10, 3), dtype=np.uint8), np.zeros((3, 3, 2))).shape == (1000, 1000, 3)

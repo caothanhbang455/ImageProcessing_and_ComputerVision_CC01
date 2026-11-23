@@ -82,6 +82,8 @@ print(records[0].sample_key)
 
 For a new method, `scripts.run_method.run_method()` accepts a function that receives an RGB image and returns `MethodResult`. The official UVDoc path uses `scripts/run_inference.py` and retains its model-specific coarse grids. Prediction runs are saved in `runs/inference/`; compatible evaluation results go in `runs/evaluation/`. See the implementation guide for a complete example.
 
+The pretrained [DocTr](https://github.com/fh2019ustc/DocTr) (geometric GeoTr branch only) and [DocGeoNet](https://github.com/fh2019ustc/DocGeoNet) baselines use the same pinned-source approach: `models/deep/doctr_family.py` with `configs/models/doctr_geotr_official.yaml` and `docgeonet_official.yaml`, the runner `scripts/run_baseline.py`, and the pixel-parity check `scripts/verify_baseline_reference.py` against the authors' `inference.py`. The Colab driver `notebooks/[23.11] Stage_4_UVDoc_Benchmark_Baseline_Comparison.ipynb` compares UVDoc, DocTr and DocGeoNet on UVDoc Benchmark, and fits on a T4 GPU. Checkpoints go in `checkpoints/<model_id>/`. Each model keeps its authors' own preprocessing. UVDoc protocols score UVDoc from its 45×31 grid, and DocTr/DocGeoNet from their final dense map in normalized coordinates (saved with `--save-dense-maps`). Both use the same official `bilinear_unwarping`, which accepts any map size.
+
 ## Evaluation and verified status
 
 Evaluation is dataset-specific. UVDoc Benchmark has an official line metric that requires a compatible coarse grid. DocUNet and DIR300 support reference-data preparation; published image metrics require the appropriate MATLAB and SIFT-flow dependencies. Successfully preparing reference images is not the same as computing benchmark scores.

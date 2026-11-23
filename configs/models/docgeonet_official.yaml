@@ -1,0 +1,40 @@
+# configs/models/docgeonet_official.yaml
+# DocGeoNet (ECCV 2022): U2NETP document mask + DocGeoNet backward-map head.
+model_id: docgeonet_official
+paper: "Geometric Representation Learning for Document Image Rectification (ECCV 2022)"
+source:
+  repository: https://github.com/fh2019ustc/DocGeoNet.git
+  commit: ead1d371b3c6eefdc054b4d6e633e561c83ef80e
+  inference_files: [inference.py, model.py, seg.py, extractor.py, position_encoding.py, unet.py]
+  local_modules: [seg, model, extractor, position_encoding, unet]
+checkpoints:
+  download:
+    google_drive_folder: https://drive.google.com/drive/folders/1-OEvGQ36GEF9fI1BnAEHj_aByHorl7C7
+    baidu: null
+  segmentation:
+    filename: preprocess.pth
+    state_dict_prefix_length: 6     # upstream reload_seg_model uses k[6:]
+    sha256: null                    # pin after the first verified download
+  rectification:
+    filename: DocGeoNet.pth
+    state_dict_prefix_length: 7     # upstream reload_rec_model uses k[7:] ("module.")
+    sha256: null
+architecture:
+  segmentation: U2NETP
+  rectification: DocGeoNet
+  rectification_kwargs: {}
+  output_index: 2                   # forward returns (wc_pred, text_pred, bm_up)
+inference:
+  decode: pil_rgb
+  input_width: 256
+  input_height: 256
+  mask_threshold: 0.5
+  bm_scale: 255.0                   # bm = (2 * (bm / 255.) - 1) * 0.99
+  bm_margin: 0.99
+  bm_blur_kernel: 3
+  dtype: float32
+  batch_size: 1
+  interpolation: bilinear
+  padding_mode: zeros
+  align_corners: true
+  warp_device: cpu

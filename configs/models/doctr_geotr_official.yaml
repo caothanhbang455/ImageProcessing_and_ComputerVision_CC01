@@ -1,0 +1,43 @@
+# configs/models/doctr_geotr_official.yaml
+# DocTr (ACM MM 2021), geometric branch only: U2NETP document mask + GeoTr.
+# IllTr (illumination correction) is intentionally out of scope.
+model_id: doctr_geotr_official
+paper: "DocTr: Document Image Transformer for Geometric Unwarping and Illumination Correction (ACM MM 2021)"
+source:
+  repository: https://github.com/fh2019ustc/DocTr.git
+  commit: 044648919b6b28f2cb1b288db6d8fd97749db537
+  # Files the adapter imports or mirrors; they must be unmodified at the pinned commit.
+  inference_files: [inference.py, GeoTr.py, seg.py, extractor.py, position_encoding.py]
+  # Bare module names the upstream code imports from its own folder.
+  local_modules: [seg, GeoTr, extractor, position_encoding, IllTr, inference_ill]
+checkpoints:
+  download:
+    google_drive_folder: https://drive.google.com/drive/folders/1eZRxnRVpf5iy3VJakJNTKWw5Zk9g-F_0
+    baidu: https://pan.baidu.com/s/1pUY_vtBqNt4p6Kgf5QbCMg?pwd=h4az
+  segmentation:
+    filename: seg.pth
+    state_dict_prefix_length: 6     # upstream reload_segmodel uses k[6:]
+    sha256: null                    # pin after the first verified download
+  rectification:
+    filename: geotr.pth
+    state_dict_prefix_length: 7     # upstream reload_model uses k[7:] ("module.")
+    sha256: null
+architecture:
+  segmentation: U2NETP
+  rectification: GeoTr
+  rectification_kwargs: {num_attn_layers: 6}
+  output_index: null                # GeoTr.forward returns the backward map directly
+inference:
+  decode: pil_rgb                   # np.array(Image.open(p))[:, :, :3] / 255.
+  input_width: 288
+  input_height: 288
+  mask_threshold: 0.5
+  bm_scale: 286.8                   # bm = (2 * (bm / 286.8) - 1) * 0.99
+  bm_margin: 0.99
+  bm_blur_kernel: 3
+  dtype: float32
+  batch_size: 1
+  interpolation: bilinear
+  padding_mode: zeros
+  align_corners: true
+  warp_device: cpu                  # upstream samples the full-resolution image on CPU

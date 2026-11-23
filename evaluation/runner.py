@@ -31,7 +31,9 @@ METRIC_FIELDS = ("sample_key", "method_id", "protocol_id", "metric_name", "value
                  "higher_is_better", "status", "reason", "reference_verified")
 LINE_FIELDS = ("sample_key", "sample_id", "protocol_id", "direction", "position", "value", "status", "reason")
 SAMPLE_FIELDS = ("sample_key", "sample_id", "dataset", "variant", "group_id", "method_id", "prediction_status",
-                 "evaluation_status", "reason", "n_valid_lines", "n_missing_lines", "artifact_path")
+                 "evaluation_status", "reason", "n_valid_lines", "n_missing_lines", "artifact_path",
+                 "backward_map_source")
+UVDOC_KINDS = ("uvdoc_lines", "uvdoc_texture", "uvdoc_matlab")
 
 
 SAFE_METHOD_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*\Z")
@@ -160,6 +162,30 @@ def inspect_inference_run(root : Path, inference_run : Path, protocol : dict) ->
     return bound, index, provenance
 
 
+def uvdoc_backward_map(run : Path, row : dict, registry : dict) -> tuple[np.ndarray, str, Path] :
+    """Select the normalized backward map that UVDoc protocols feed to the official metric.
+
+    A native UVDoc (45,31) coarse grid is preferred. Otherwise a dense map is
+    accepted only if it was saved in normalized_minus1_plus1 coordinates; a
+    pixel-space map would need a conversion protocol that does not exist.
+    """
+    key = row["sample_key"]
+    if (row.get("grid_artifact")) :
+        path = verify_registered_artifact(run, key, row["grid_artifact"], "coarse_grids", registry)
+        grid = uvdoc.load_predicted_grid(path, key)
+        return grid, f"coarse_grid {grid.shape[0]}x{grid.shape[1]}", path
+    if (row.get("dense_artifact")) :
+        path = verify_registered_artifact(run, key, row["dense_artifact"], "dense_map", registry)
+        with np.load(path, allow_pickle=False) as data :
+            space = str(data["map_space"].item()) if "map_space" in data.files else None
+        if (space != "normalized_minus1_plus1") :
+            raise IncompatiblePrediction(f"UVDoc protocol needs a normalized backward map; dense map is {space}")
+        grid = uvdoc.load_dense_backward_map(path, key)
+        return grid, f"dense_map {grid.shape[0]}x{grid.shape[1]}", path
+    raise IncompatiblePrediction("UVDoc protocol requires a coarse UVDoc grid or a dense normalized "
+                                 "backward map; an image alone is insufficient")
+
+
 def _measure(sample : dict, protocol_id : str, metric : str, status : str,
              value : float | None = None, reason : str = "", verified : bool = False) -> dict :
     return MetricResult(sample_key=sample["sample_key"], method_id=sample["_method_id"],
@@ -263,18 +289,13 @@ def evaluate_inference_run(root : str | Path, inference_run : str | Path, protoc
                 (int(row["output_width"]), int(row["output_height"]))) :
                 raise ValueError(f"Stage 2 PNG dimensions disagree with samples.csv for {row['sample_key']}")
             grid_file = None
-            if (protocol_kind in ("uvdoc_lines", "uvdoc_texture", "uvdoc_matlab")) :
-                if (not row.get("grid_artifact")) :
-                    raise IncompatiblePrediction("UVDoc protocol requires a compatible coarse backward grid; "
-                                                 "an image or dense map alone is insufficient")
-                grid_file = verify_registered_artifact(inference_run, row["sample_key"], row["grid_artifact"],
-                                                       "coarse_grids", registry)
+            if (protocol_kind in UVDOC_KINDS) :
+                bm, sample["backward_map_source"], grid_file = uvdoc_backward_map(inference_run, row, registry)
             record = row["_record"]
             phase = "reference"
             if (protocol_kind == "uvdoc_lines") :
                 uv = uvdoc.load_uvmap(record, resolver)
-                bm = uvdoc.load_predicted_grid(grid_file, row["sample_key"])
-                if (row.get("bm_artifact")) :
+                if (row.get("bm_artifact") and row.get("grid_artifact")) :
                     mat_file = verify_registered_artifact(inference_run, row["sample_key"], row["bm_artifact"],
                                                           "benchmark_map", registry)
                     if (uvdoc.compare_npz_mat(grid_file, mat_file, row["sample_key"]) != 0) :
@@ -304,8 +325,7 @@ def evaluate_inference_run(root : str | Path, inference_run : str | Path, protoc
                     sample["evaluation_status"] = "OK" if sample["n_valid_lines"] else "METRIC_FAILED"
                     sample["reason"] = "" if sample["n_valid_lines"] else "All synthetic lines were invalid"
             elif (protocol_kind in ("uvdoc_texture", "uvdoc_matlab")) :
-                bm = uvdoc.load_predicted_grid(grid_file, row["sample_key"])
-                source = resolver.resolve(f"dataset/UVDoc/UVDoc_benchmark/warped_textures/{sample['sample_id']}.png")
+                source =resolver.resolve(f"dataset/UVDoc/UVDoc_benchmark/warped_textures/{sample['sample_id']}.png")
                 phase = "metric"
                 corrected = uvdoc.unwarp_texture_from_grid(source, bm, device=device)
                 target = output_dir / "prepared_predictions/uwp_texture" / f"{sample['sample_id']}.png"

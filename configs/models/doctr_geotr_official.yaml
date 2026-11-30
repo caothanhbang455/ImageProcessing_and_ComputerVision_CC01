@@ -17,11 +17,15 @@ checkpoints:
   segmentation:
     filename: seg.pth
     state_dict_prefix_length: 6     # upstream reload_segmodel uses k[6:]
-    sha256: null                    # pin after the first verified download
+    sha256: cb79fdec55a5ed435dc74d8112aa9285d8213bae475022f711c709744fb19dd4  # verified 2026-11-23 against the authors' Google Drive file
+    google_drive_id: 1uQ-RYjFD2X4n77DvhWAW34H_SR5nUFfB
+    bytes: 4715923
   rectification:
     filename: geotr.pth
     state_dict_prefix_length: 7     # upstream reload_model uses k[7:] ("module.")
-    sha256: null
+    sha256: 83379101c03bb76195a9b8e2e03d906ceec102fea8738aa4190477c58032bccb  # verified 2026-11-23 against the authors' Google Drive file
+    google_drive_id: 1Dzvu0MaBK3VJJzRVdJgPiINJ470PNAU8
+    bytes: 103072108
 architecture:
   segmentation: U2NETP
   rectification: GeoTr

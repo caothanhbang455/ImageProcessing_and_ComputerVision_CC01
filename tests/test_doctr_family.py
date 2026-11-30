@@ -207,13 +207,20 @@ def test_checkpoint_checks(tmp_path) :
     with pytest.raises(ValueError, match="too small") :
         verify_checkpoints(cfg, paths)
     paths["segmentation"].write_bytes(b"y" * (2 * 1024 * 1024))
-    assert set(verify_checkpoints(cfg, paths)) == {"segmentation", "rectification"}
-    with pytest.raises(RuntimeError, match="not pinned") :
-        verify_checkpoints(cfg, paths, require_pinned=True)
-    pinned = json.loads(json.dumps(cfg))
-    pinned["checkpoints"]["rectification"]["sha256"] = "0" * 64
+    with pytest.raises(ValueError, match="authors' file has") :
+        verify_checkpoints(cfg, paths)
+    # The shipped configs pin the authors' real digests, so fake files must fail them.
+    for role in ("segmentation", "rectification") :
+        cfg["checkpoints"][role].pop("bytes")
+    assert all(cfg["checkpoints"][role]["sha256"] for role in ("segmentation", "rectification"))
     with pytest.raises(RuntimeError, match="mismatch") :
-        verify_checkpoints(pinned, paths)
+        verify_checkpoints(cfg, paths)
+    unpinned = json.loads(json.dumps(cfg))
+    for role in ("segmentation", "rectification") :
+        unpinned["checkpoints"][role]["sha256"] = None
+    assert set(verify_checkpoints(unpinned, paths)) == {"segmentation", "rectification"}
+    with pytest.raises(RuntimeError, match="not pinned") :
+        verify_checkpoints(unpinned, paths, require_pinned=True)
 
 
 @pytest.mark.skipif(torch.cuda.is_available(), reason="checks the CPU-only refusal")

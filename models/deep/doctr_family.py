@@ -274,6 +274,10 @@ def verify_checkpoints(config : dict[str, Any], paths : dict[str, Path],
             raise FileNotFoundError(f"{config['model_id']} {role} checkpoint missing: {path}")
         if (path.stat().st_size < 1024 * 1024) :
             raise ValueError(f"Checkpoint is too small (incomplete download or HTML page?): {path}")
+        expected_bytes = config["checkpoints"][role].get("bytes")
+        if (expected_bytes is not None and path.stat().st_size != expected_bytes) :
+            raise ValueError(f"{path.name} has {path.stat().st_size} bytes; the authors' file has {expected_bytes} "
+                             "(incomplete download?)")
         digests[role] = hash_file(path)
         pinned = config["checkpoints"][role].get("sha256")
         if (pinned and digests[role] != pinned) :

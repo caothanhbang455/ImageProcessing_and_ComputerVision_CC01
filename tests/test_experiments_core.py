@@ -7,32 +7,12 @@ import torch
 
 from evaluation.protocols import uvdoc
 from experiments.linescore import LineScorer
+from experiments.testing import smooth_map, smooth_uvmap
 from experiments.maps import MapStore, NativeMap, dense_from_native, metric_map, resample_map
 from experiments.transforms import TRANSFORMS, apply_image, canonicalize_grid, canonicalize_map, transformed_size
 from geometry.coordinates import identity_backward_map
 from geometry.sampling import sample_backward
 from models.deep.doctr_family import warp_upstream
-
-
-def smooth_uvmap(height : int = 120, width : int = 90, seed : int = 0) -> np.ndarray :
-    """A plausible UV map in [0, 1] with a gentle bend and a NaN border."""
-    rng = np.random.default_rng(seed)
-    yy, xx = np.meshgrid(np.linspace(0, 1, height), np.linspace(0, 1, width), indexing="ij")
-    u = 0.05 + 0.9 * xx + 0.03 * np.sin(3 * yy + rng.uniform(0, 1))
-    v = 0.05 + 0.9 * yy + 0.04 * np.sin(2.5 * xx + rng.uniform(0, 1))
-    uv = np.stack([u, v], axis=-1)
-    uv[:3] = np.nan
-    uv[:, -2:] = np.nan
-    return uv
-
-
-def smooth_map(height : int, width : int, seed : int = 1, amplitude : float = 0.05) -> np.ndarray :
-    rng = np.random.default_rng(seed)
-    base = identity_backward_map(width, height)
-    yy, xx = np.meshgrid(np.linspace(-1, 1, height), np.linspace(-1, 1, width), indexing="ij")
-    base[..., 0] += amplitude * np.sin(2 * yy + rng.uniform(0, 3))
-    base[..., 1] += amplitude * np.cos(3 * xx + rng.uniform(0, 3))
-    return base.astype(np.float32)
 
 
 def test_dense_from_native_equals_shared_doctr_postprocessing() :

@@ -14,7 +14,7 @@ import yaml
 from experiments import pipeline
 from experiments.common import ExperimentRun, load_experiment_config
 from experiments.predictors import Predictor
-from tests.test_experiments_core import smooth_uvmap
+from experiments.testing import smooth_uvmap
 
 
 SAMPLES = ("00000", "00001", "00002")

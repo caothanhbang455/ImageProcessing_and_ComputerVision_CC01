@@ -247,9 +247,16 @@ def evaluate_inference_run(root : str | Path, inference_run : str | Path, protoc
     if (parity_set - {x["sample_id"] for x in bound}) :
         raise ValueError(f"Requested parity IDs absent from run: {sorted(parity_set - {x['sample_id'] for x in bound})}")
     protocol_kind = protocol["kind"]
+    # The official UVDoc line metric and texture unwarping are CPU-only. A 1-ulp
+    # CUDA/CPU difference in interpolate/grid_sample flips pixels at the line
+    # metric's 0.5 threshold and at the texture's uint8 truncation (seen with
+    # dense DocTr/DocGeoNet maps: line std off by >1e-5, texture pixels off by 1).
+    # Computing on CPU is the only way to reproduce the reference exactly.
+    uvdoc_device = "cpu"
 
     save_json(output_dir / "config.json", {"protocol_id" : protocol_id, "protocol" : protocol,
-                                              "device" : device, "verify_parity_ids" : sorted(parity_set),
+                                              "device" : device, "uvdoc_compute_device" : uvdoc_device,
+                                              "verify_parity_ids" : sorted(parity_set),
                                               "run_matlab" : run_matlab})
     save_json(output_dir / "provenance.json", {
         "stage2_run" : str(inference_run), "inference_run" : str(inference_run),
@@ -301,7 +308,7 @@ def evaluate_inference_run(root : str | Path, inference_run : str | Path, protoc
                     if (uvdoc.compare_npz_mat(grid_file, mat_file, row["sample_key"]) != 0) :
                         raise ValueError("Stage 2 NPZ and MAT grids disagree")
                 phase = "metric"
-                lines, summary = uvdoc.compute_sample_lines(uv, bm, device=device)
+                lines, summary = uvdoc.compute_sample_lines(uv, bm, device=uvdoc_device)
                 for line in lines :
                     line_rows.append({"sample_key" : sample["sample_key"], "sample_id" : sample["sample_id"],
                                       "protocol_id" : protocol_id, **line})
@@ -327,7 +334,7 @@ def evaluate_inference_run(root : str | Path, inference_run : str | Path, protoc
             elif (protocol_kind in ("uvdoc_texture", "uvdoc_matlab")) :
                 source =resolver.resolve(f"dataset/UVDoc/UVDoc_benchmark/warped_textures/{sample['sample_id']}.png")
                 phase = "metric"
-                corrected = uvdoc.unwarp_texture_from_grid(source, bm, device=device)
+                corrected = uvdoc.unwarp_texture_from_grid(source, bm, device=uvdoc_device)
                 target = output_dir / "prepared_predictions/uwp_texture" / f"{sample['sample_id']}.png"
                 _save_png(corrected, target)
                 sample.update(evaluation_status="OK", artifact_path=str(target.relative_to(output_dir)))
@@ -382,7 +389,8 @@ def evaluate_inference_run(root : str | Path, inference_run : str | Path, protoc
         save_csv(output_dir / "metrics/per_line.csv", line_rows, LINE_FIELDS)
         save_csv(output_dir / "samples.csv", sample_rows, SAMPLE_FIELDS)
         save_csv(output_dir / "reference_validation/numerical_parity.csv", parity_rows,
-                 ("sample_key", "status", "reason", "max_abs", "atol", "lines", "reference_commit"))
+                 ("sample_key", "status", "reason", "max_abs", "atol", "lines", "differing_lines",
+                  "worst_line", "placement_mismatches", "differing_pixel_fraction", "reference_commit"))
         save_csv(output_dir / "prepared_predictions.csv", prepared_rows,
                  ("sample_key", "relative_path", "sha256", "reference_variant", "reference_path"))
         print(f"[{index}/{len(bound)}] {sample['sample_key']}: {sample['evaluation_status']}", flush=True)

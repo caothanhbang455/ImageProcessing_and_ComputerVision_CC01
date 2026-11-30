@@ -85,6 +85,25 @@ def test_stage2_run_scored_without_model_or_real_dataset(tmp_path, monkeypatch) 
         runner.evaluate_inference_run(root, inference, "uvdoc_lines_official_n25_v1", output)
 
 
+def test_line_metric_runs_on_cpu_even_when_cuda_requested(tmp_path, monkeypatch) :
+    """The official line evaluator is CPU-only; a CUDA score cannot reproduce it bit-for-bit."""
+    root, inference, record = fake_run(tmp_path)
+    seen = []
+    monkeypatch.setattr(runner.torch.cuda, "is_available", lambda : True)
+    monkeypatch.setattr(runner.uvdoc, "load_uvmap", lambda r, resolver: np.zeros((8, 8, 2)))
+    def fake_lines(uv, bm, device) :
+        seen.append(device)
+        return ([{"direction":"horizontal", "position":50, "value":1.0, "status":"OK", "reason":""}],
+                {"horizontal":1.0, "vertical":None, "horizontal_valid_lines":1, "vertical_valid_lines":0,
+                 "horizontal_missing_lines":0, "vertical_missing_lines":0})
+    monkeypatch.setattr(runner.uvdoc, "compute_sample_lines", fake_lines)
+    output = tmp_path / "scored_cuda"
+    runner.evaluate_inference_run(root, inference, "uvdoc_lines_official_n25_v1", output, device="cuda")
+    assert seen == ["cpu"]
+    config = json.loads((output / "config.json").read_text(encoding="utf-8"))
+    assert config["device"] == "cuda" and config["uvdoc_compute_device"] == "cpu"
+
+
 def test_missing_prediction_is_counted_not_dropped(tmp_path) :
     root, inference, rec = fake_run(tmp_path, "UNAVAILABLE")
     result = runner.evaluate_inference_run(root, inference, "uvdoc_lines_official_n25_v1", tmp_path / "eval")

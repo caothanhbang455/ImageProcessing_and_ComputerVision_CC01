@@ -252,19 +252,26 @@ print('REFERENCE_LINES_JSON=' + json.dumps(rows))
         official = json.loads(line)
     if (len(official) != len(local_lines)) :
         raise ValueError("Reference and Stage 3 line counts differ")
-    max_abs = 0.0
+    max_abs, worst, differing, placement = 0.0, "", 0, []
     for a, b in zip(official, local_lines) :
         if ((a["direction"], a["position"]) != (b["direction"], b["position"])) :
             raise ValueError("Reference line identities differ")
+        name = f"{a['direction']}@{a['position']}"
         if (a["value"] is None or b["value"] is None) :
             if (a["value"] is not None or b["value"] is not None) :
-                return {"status" : "FAIL", "reason" : "Invalid-line placement differs", "max_abs" : None}
+                placement.append(f"{name} official={a['value']} local={b['value']}")
         else :
-            max_abs = max(max_abs, abs(a["value"] - b["value"]))
-    return {"status" : "PASS" if max_abs <= atol else "FAIL",
-            "reason" : "" if max_abs <= atol else "Per-line deviations exceed tolerance",
+            diff = abs(a["value"] - b["value"])
+            differing += diff > atol
+            if (diff > max_abs) :
+                max_abs, worst = diff, f"{name} official={a['value']:.6f} local={b['value']:.6f}"
+    passed = not placement and max_abs <= atol
+    reason = ("" if passed else "Invalid-line placement differs" if placement
+              else "Per-line deviations exceed tolerance")
+    return {"status" : "PASS" if passed else "FAIL", "reason" : reason,
             "max_abs" : max_abs, "atol" : atol, "lines" : len(official),
-            "reference_commit" : head}
+            "differing_lines" : differing, "worst_line" : worst,
+            "placement_mismatches" : "; ".join(placement), "reference_commit" : head}
 
 
 def verify_official_texture_parity(source_dir : Path, texture_path : Path, bm : np.ndarray,
@@ -306,7 +313,10 @@ if not cv2.imwrite(output, cv2.cvtColor(result, cv2.COLOR_RGB2BGR)):
     if (official.shape != output_rgb.shape) :
         return {"status" : "FAIL", "reason" : "Output size differs", "max_abs" : None,
                 "atol" : 0, "lines" : 0, "reference_commit" : head}
-    difference = float(np.max(np.abs(official.astype(np.int16) - output_rgb.astype(np.int16))))
+    delta = np.abs(official.astype(np.int16) - output_rgb.astype(np.int16))
+    difference = float(delta.max())
     return {"status" : "PASS" if difference == 0 else "FAIL",
             "reason" : "" if difference == 0 else "Official texture pixels differ",
-            "max_abs" : difference, "atol" : 0, "lines" : 0, "reference_commit" : head}
+            "max_abs" : difference, "atol" : 0, "lines" : 0,
+            "differing_pixel_fraction" : float(np.any(delta > 0, axis=-1).mean()),
+            "reference_commit" : head}

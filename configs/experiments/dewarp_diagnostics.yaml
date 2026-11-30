@@ -1,0 +1,92 @@
+# configs/experiments/dewarp_diagnostics.yaml
+# Personal diagnostic experiments E0-E6 (deeplearning/experiments branch).
+# Everything here is training-free and reuses the pinned shared adapters and
+# the CPU UVDoc evaluator without modifying them. Each run records the SHA-256
+# of this file; resuming a run with a different config is refused.
+
+experiment_id: dewarp_diagnostics_v1
+dataset: uvdoc_benchmark
+variant: rendered
+sample_ids: null                 # null = all 50; or e.g. ["00010", "00011"] for a smoke run
+parity_sample_ids: ["00010", "00011"]
+
+models: [doctr_geotr_official, docgeonet_official, uvdoc_official]
+
+# All UVDoc line scores and texture unwarping run on CPU (official evaluator is CPU-only).
+compute_device: cpu
+line_metric:
+  protocol_id: uvdoc_lines_official_n25_v1
+  chunk_size: 10                 # stripes per batched grid_sample call (exactness is tested)
+
+# E0: one evaluator for all three models, official parity, Stage 4 regression, Octave visual metrics.
+e0:
+  octave:
+    enabled: true
+    protocol_id: uvdoc_visual_octave_v1
+    allow_shims: auto            # auto = retry with documented shims only if a function is missing
+    # Aggregate targets quoted from the AADD paper (arXiv 2507.15000, MATLAB 2024b) by the
+    # literature review. NOT verified against the paper here: check before citing.
+    published_reference:
+      source: "AADD (AAAI 2026) Table, UVDoc Benchmark; unverified transcription"
+      uvdoc_official: {ms_ssim: 0.785, ad: 0.119}
+      doctr_geotr_official: {ms_ssim: 0.697, ad: 0.161}
+      docgeonet_official: {ms_ssim: 0.706, ad: 0.168}
+    tolerance: {ms_ssim: 0.01, ad: 0.01}
+
+# E1: axis-changing test-time augmentation and axis-wise ensembles.
+e1:
+  transforms: [identity, hflip, vflip, rot180, rot90, rot270]
+  ensembles:
+    flips4: {how: mean, transforms: [identity, hflip, vflip, rot180]}
+    tta6_mean: {how: mean, transforms: [identity, hflip, vflip, rot180, rot90, rot270]}
+    tta6_median: {how: median, transforms: [identity, hflip, vflip, rot180, rot90, rot270]}
+    axis_rot90: {how: axis_composite, x_from: rot90, y_from: identity}
+    axis_rot270: {how: axis_composite, x_from: rot270, y_from: identity}
+  cross_model: [mean, median]    # identity maps of all models
+  success: {median_delta_v_px: -0.3, max_delta_h_px: 0.1}
+
+# E2: disagreement as a training-free uncertainty proxy.
+e2:
+  dispersion_sets:
+    tta6: per_model              # spread of one model's 6 TTA maps
+    cross_model: identity        # spread of the models' identity maps
+  sparsification_fractions: [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
+  occlusion:
+    fractions: [0.1, 0.2, 0.3]
+    seeds: [0]
+    fill: doc_median             # doc_median (blank paper colour) or gray
+  bootstrap: 5000
+  success: {per_line_spearman: 0.4}
+
+# E3: Jacobian / foldover diagnostics and a safe local repair.
+e3:
+  analysis_size: 512
+  gt_map: {size: 256, stride: 2}
+  repair: {eps: 1.0e-4, sigma: 2.0, max_iter: 50, dilate: 2}
+
+# E4: separate geometric error from resampling error for OCR (unshaded textures).
+e4:
+  sample_ids: null               # null = same as top-level; OCR is the slowest stage
+  ocr: {engine: tesseract, lang: eng, psm: 3}
+  variants:
+    official: {upsample: official, blur: official, sampler: bilinear}
+    map_bicubic: {upsample: bicubic, blur: official, sampler: bilinear}
+    no_blur: {upsample: official, blur: 0, sampler: bilinear}
+    sampler_bicubic: {upsample: official, blur: official, sampler: bicubic}
+    sampler_lanczos: {upsample: official, blur: official, sampler: lanczos}
+  gt_samplers: [bilinear, bicubic, lanczos]
+
+# E5: same geometry, different content (benchmark variant, new protocol id).
+e5:
+  protocol_id: uvdoc_lines_texture_swap_v1
+  textures: [original, blank, sparse_text, rotated_text, grid]
+  transforms: [identity]
+  shading_sigma: 25
+  seed: 0
+
+# E6: training-free second pass.
+e6:
+  variants: [compose_2pass, aadd_crop]
+  aadd_margin: 0.05
+
+bootstrap_seed: 0

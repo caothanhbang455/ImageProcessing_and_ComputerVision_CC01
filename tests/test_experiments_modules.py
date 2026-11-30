@@ -12,7 +12,7 @@ from experiments import iterative, jacobian, resampling, stats, texture_swap, un
 from experiments.linescore import LineScorer
 from experiments.release import build_release, verify_release
 from geometry.coordinates import identity_backward_map
-from tests.test_experiments_core import smooth_map, smooth_uvmap
+from experiments.testing import smooth_map, smooth_uvmap
 
 
 def _levenshtein(a : str, b : str) -> int :

@@ -14,11 +14,15 @@ checkpoints:
   segmentation:
     filename: preprocess.pth
     state_dict_prefix_length: 6     # upstream reload_seg_model uses k[6:]
-    sha256: null                    # pin after the first verified download
+    sha256: cb79fdec55a5ed435dc74d8112aa9285d8213bae475022f711c709744fb19dd4  # verified 2026-11-23 against the authors' Google Drive file
+    google_drive_id: 1KRfKZ_wiFBzqtY-EP9E2eHkxBZTBqYIH
+    bytes: 4715923
   rectification:
     filename: DocGeoNet.pth
     state_dict_prefix_length: 7     # upstream reload_rec_model uses k[7:] ("module.")
-    sha256: null
+    sha256: 27d7a379a92b4fe5bb347d26ef37da7c9cffbfefb09fcd8705bc9beae26e6146  # verified 2026-11-23 against the authors' Google Drive file
+    google_drive_id: 1mUOpqg83OI6uC0Pw47QvSF5lP7PC4wwU
+    bytes: 95196536
 architecture:
   segmentation: U2NETP
   rectification: DocGeoNet

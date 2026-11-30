@@ -16,6 +16,10 @@ Start with a guide based on what needs to be done. The reference files contain t
 - [Geometry conventions](reference/geometry_conventions.md): coordinates, map direction, interpolation and composition.
 - [Evaluation protocols](reference/evaluation_protocols.md): supported benchmark procedures, dependencies and metric limitations.
 
+## Reports
+
+- [Stage 4: DocTr (GeoTr) và DocGeoNet trên UVDoc Benchmark](reports/stage4_doctr_docgeonet_uvdoc_benchmark-vi.md): verified 50-sample line-metric results, paired statistics, hard samples, and the GPU/CPU parity finding (25/11/2026).
+
 ## Archive
 
 The `archive/implementation/` folder preserves older implementation and environment-fix notes. The `archive/reports/` folder holds dataset investigations, baseline pilot results and early DocUNet inspection files. `archive/project_context_20261118.md` is a historical planning snapshot.

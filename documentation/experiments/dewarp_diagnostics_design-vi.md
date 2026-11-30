@@ -135,7 +135,7 @@ Colab không clone được repo private, nên code lên Colab qua một file zi
 
 1. Commit, rồi push branch lên GitHub.
 2. Chạy `python -m experiments.release --out <thư mục>/document_unwarping_code.zip`. Lệnh này từ chối chạy nếu working tree còn thay đổi chưa commit, hoặc nếu HEAD khác `origin/<branch>`. Zip được tạo bằng `git archive` với `core.autocrlf=false`, nên giữ đúng từng byte của các blob trên GitHub, và kèm `SOURCE_VERSION.json` ghi commit cùng SHA-256 của từng file.
-3. Upload zip vào `MyDrive/DocUnwarping_Stage4/`, chỉ giữ **một** file `document_unwarping_code.zip`.
+3. Upload zip vào `MyDrive/DocUnwarping_Stage4/`, chỉ giữ **một** file `document_unwarping_code.zip`. Thư mục `notebooks/` không nằm trong zip vì output lưu sẵn làm zip quá giới hạn upload; notebook được upload riêng. `SOURCE_VERSION.json` vẫn ghi lại SHA-256 của từng notebook bị loại, nên đối chiếu được với bản trên Drive.
 4. Cell 01 của notebook tải zip qua Drive API (không qua bản mount), kiểm tra md5, giải nén, rồi chạy `verify_release`: băm lại từng file và in ra commit. So commit này với GitHub.
 
 ## 5. Thời gian ước tính trên T4 (50 ảnh, 3 model)

@@ -9,7 +9,10 @@ zip on Google Drive. To guarantee that the zip *is* the pushed code:
   the committed blobs byte-for-byte (what GitHub serves), not the Windows
   checkout;
 * the zip carries ``SOURCE_VERSION.json`` with the commit, branch and the
-  SHA-256 of every file, which ``verify_release`` re-checks after extraction.
+  SHA-256 of every file, which ``verify_release`` re-checks after extraction;
+* ``notebooks/`` is left out by default (notebooks are uploaded to Drive on
+  their own and their saved outputs make the zip exceed upload limits). The
+  manifest lists every excluded path with its SHA-256, so nothing is silent.
 
 Usage (repository root)::
 
@@ -30,13 +33,15 @@ from pathlib import Path
 
 MANIFEST = "SOURCE_VERSION.json"
 FORBIDDEN_TOP = ("dataset", "checkpoints", "runs")
+DEFAULT_EXCLUDE = ("notebooks/",)
 
 
 def _git(root : Path, *args : str) -> str :
     return subprocess.check_output(["git", "-C", str(root), *args], text=True).strip()
 
 
-def build_release(root : str | Path, out_zip : str | Path, require_pushed : bool = True) -> dict :
+def build_release(root : str | Path, out_zip : str | Path, require_pushed : bool = True,
+                  exclude_prefixes : tuple[str, ...] = DEFAULT_EXCLUDE) -> dict :
     root, out_zip = Path(root).resolve(), Path(out_zip).resolve()
     if (_git(root, "status", "--porcelain", "--untracked-files=no")) :
         raise RuntimeError("Commit or stash tracked changes first: the zip must equal a commit")
@@ -52,7 +57,7 @@ def build_release(root : str | Path, out_zip : str | Path, require_pushed : bool
             raise RuntimeError(f"HEAD {head[:10]} differs from its upstream {upstream[:10]}; push first")
     archive = subprocess.run(["git", "-C", str(root), "-c", "core.autocrlf=false", "archive", "--format=tar", head],
                              capture_output=True, check=True).stdout
-    files = {}
+    files, excluded = {}, {}
     if (out_zip.exists()) :
         out_zip.unlink()
     out_zip.parent.mkdir(parents=True, exist_ok=True)
@@ -64,18 +69,22 @@ def build_release(root : str | Path, out_zip : str | Path, require_pushed : bool
             if (member.name.split("/")[0] in FORBIDDEN_TOP or member.name == MANIFEST) :
                 raise RuntimeError(f"Refusing to package {member.name}")
             data = tar.extractfile(member).read()
+            if (member.name.startswith(tuple(exclude_prefixes))) :
+                excluded[member.name] = hashlib.sha256(data).hexdigest()
+                continue
             files[member.name] = hashlib.sha256(data).hexdigest()
             info = zipfile.ZipInfo(member.name, date_time=(1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = (member.mode & 0o777) << 16
             zf.writestr(info, data)
         manifest = {"commit" : head, "branch" : branch, "upstream" : upstream,
-                    "created_utc" : datetime.now(timezone.utc).isoformat(), "files" : files}
+                    "created_utc" : datetime.now(timezone.utc).isoformat(), "files" : files,
+                    "excluded_prefixes" : list(exclude_prefixes), "excluded_files" : excluded}
         zf.writestr(zipfile.ZipInfo(MANIFEST, date_time=(1980, 1, 1, 0, 0, 0)),
                     json.dumps(manifest, indent=1, sort_keys=True))
     digest = hashlib.sha256(out_zip.read_bytes()).hexdigest()
     return {"zip" : str(out_zip), "sha256" : digest, "bytes" : out_zip.stat().st_size,
-            "commit" : head, "branch" : branch, "files" : len(files)}
+            "commit" : head, "branch" : branch, "files" : len(files), "excluded_files" : len(excluded)}
 
 
 def verify_release(extracted_root : str | Path) -> dict :

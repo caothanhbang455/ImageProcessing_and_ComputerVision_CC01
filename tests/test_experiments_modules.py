@@ -1,7 +1,6 @@
 # tests/test_experiments_modules.py
 """Unit tests for the E2-E6 helpers, statistics and the Drive release builder."""
 
-import itertools
 import json
 import subprocess
 import zipfile
@@ -167,6 +166,8 @@ def test_release_zip_matches_commit_and_verifies(tmp_path) :
     (repo / "pkg").mkdir(parents=True)
     (repo / "pkg/a.py").write_bytes(b"x = 1\r\nprint(x)\n")     # CRLF must survive byte-for-byte
     (repo / "README.md").write_text("hello\n")
+    (repo / "notebooks").mkdir()
+    (repo / "notebooks/big.ipynb").write_text("{}")
     _git(repo, "init", "-q")
     _git(repo, "config", "user.email", "t@example.com")
     _git(repo, "config", "user.name", "t")
@@ -182,6 +183,8 @@ def test_release_zip_matches_commit_and_verifies(tmp_path) :
     assert (out / "pkg/a.py").read_bytes() == b"x = 1\r\nprint(x)\n"
     check = verify_release(out)
     assert check["ok"] and check["commit"] == info["commit"] and check["files"] == 2
+    manifest = json.loads((out / "SOURCE_VERSION.json").read_text())
+    assert not (out / "notebooks").exists() and list(manifest["excluded_files"]) == ["notebooks/big.ipynb"]
     (out / "pkg/a.py").write_text("changed")
     assert verify_release(out)["mismatched"] == ["pkg/a.py"]
     (repo / "README.md").write_text("dirty\n")

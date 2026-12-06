@@ -1,0 +1,96 @@
+# configs/experiments/axisrefine.yaml
+# Stage 6 / E7: AxisRefine, a training-free two-axis refinement of any backward map
+# (deeplearning/experiments branch). Design: documentation/experiments/axisrefine_proposal-vi.md
+# The values below are STARTING POINTS. Tune them on the dev split only, then freeze
+# this file; every run records its SHA-256 digest.
+
+experiment_id: axisrefine_v1
+models: [doctr_geotr_official, docgeonet_official, uvdoc_official]
+
+# S0 + S1: front-end
+frontend:
+  crop_margin: 0.05                # E6 used 0.05; AADD used 0.03 (UVDoc) / 0.06 (DocUNet)
+  crop_by_model:                   # decided on the dev split (E6: UVDoc gained little from the crop)
+    doctr_geotr_official: true
+    docgeonet_official: true
+    uvdoc_official: true
+  transforms: [identity, hflip, vflip, rot180]
+
+# S2: cue extraction on the near-flat rectified image
+cues:
+  render_long_side: 1600           # working resolution of R0+
+  pad: 0.05                        # R0+ covers [-1-pad, 1+pad] so page edges outside the frame are visible
+  point_step_px: 10                # canvas px between sampled cue points
+  min_components: 20               # fewer ink components => no text cues
+  text:
+    min_aspect: 4.0
+    height_range: [0.5, 3.0]       # line height in units of the median ink-component height h_c
+    max_angle_deg: 20
+    join_gap_hc: 2.5               # spans closer than this (x h_c) on the same line are one text line
+  margins:
+    min_members: 4
+    min_span: 0.15                 # fraction of canvas height covered by one margin cue
+    max_slope_deg: 15
+    inlier_tol_hc: 0.5
+    right_min_inlier_ratio: 0.8
+  segments:
+    enabled: true
+    max_angle_deg: 15
+    min_length_h: 0.15             # horizontal rules, fraction of canvas width
+    min_length_v: 0.10             # vertical rules, fraction of canvas height
+  boundary:
+    enabled: true
+    min_contrast: 25               # grey levels between paper and background
+  boxes:
+    enabled: true
+    min_area: 0.01                 # fraction of the canvas
+  weights: {text: 1.0, margin: 1.0, segment: 1.5, box: 1.5}
+
+# S3: residual solve (units: canvas px on the 1000 x 1000 line-metric canvas)
+energy:
+  grid: 32                         # control grid n x n
+  bend: 10.0                       # lambda (synthetic sanity check: prior 0.1 / bend 1 barely spread V fixes)
+  prior: 0.001                     # mu
+  boundary: 1.0                    # gamma
+  huber_px: 1.5                    # delta
+  reject_factor: 3.0               # drop a cue whose median |residual| > reject_factor * delta
+  irls_iterations: 5
+  max_shift_px: 30.0               # f_max
+  uncertainty_scale: median        # U0 = median page disagreement
+
+# S4: inversion and composition
+warp:
+  inversion_iterations: 10
+  inversion_tol_px: 0.05
+  work_long_side: 512              # C is computed at this resolution, then upsampled (it is smooth)
+
+# S5: per-axis acceptance gate
+gate:
+  min_cues: {h: 3, v: 2}
+  min_cover: 0.30                  # fraction of the page spanned by the cues of one axis
+  min_gain: 0.10                   # held-out straightness gain, both folds
+  max_anisotropy_increase: 0.05
+  review_threshold_px: null        # set from the dev split: 90th percentile of the mean page disagreement
+
+# E7 ablation ladder. Each entry becomes its own method_id and inference run.
+ablations:
+  A0: {crop: false, transforms: [identity], refine: [], uncertainty: false, gate: false}
+  A1: {crop: true, transforms: [identity], refine: [], uncertainty: false, gate: false}
+  A2: {crop: false, transforms: [identity, hflip, vflip, rot180], refine: [], uncertainty: false, gate: false}
+  A3: {crop: true, transforms: [identity, hflip, vflip, rot180], refine: [], uncertainty: false, gate: false}
+  A4: {crop: true, transforms: [identity, hflip, vflip, rot180], refine: [h], uncertainty: false, gate: false}
+  A5: {crop: true, transforms: [identity, hflip, vflip, rot180], refine: [v], uncertainty: false, gate: false}
+  A6: {crop: true, transforms: [identity, hflip, vflip, rot180], refine: [h, v], uncertainty: false, gate: false}
+  A7: {crop: true, transforms: [identity, hflip, vflip, rot180], refine: [h, v], uncertainty: true, gate: false}
+  A8: {crop: true, transforms: [identity, hflip, vflip, rot180], refine: [h, v], uncertainty: true, gate: true}
+  A9: {crop: false, transforms: [identity], refine: [h, v], uncertainty: false, gate: true}
+  A8_bicubic: {crop: true, transforms: [identity, hflip, vflip, rot180], refine: [h, v], uncertainty: true,
+               gate: true, sampler: bicubic}
+
+# Geometric comparisons use the same upstream-style bilinear sampler for every variant.
+default_sampler: bilinear
+comparisons: [[A1, A0], [A2, A0], [A3, A0], [A4, A3], [A5, A3], [A6, A3], [A7, A6], [A8, A7], [A8, A0], [A9, A0]]
+harm_threshold_px: 0.2
+success:
+  c1: {median_delta_v_px: -0.3, max_median_delta_h_px: 0.1}
+  c3: {max_mean_delta_px: 0.05, max_harm_rate: 0.10}

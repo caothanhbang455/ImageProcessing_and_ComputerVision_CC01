@@ -415,6 +415,24 @@ python -m experiments.axisrefine.analyze --eval A0=runs/evaluation/<id> --eval A
 
 Với UVDoc, `--checkpoint` là đường dẫn tới file checkpoint. Với DocTr/DocGeoNet, đó là thư mục chứa checkpoint.
 
+**Chạy trên máy local, tự chạy tiếp khi bị ngắt** (`local_e7.py`). Một lệnh chạy cả ba bước: suy luận cho mọi mô hình và biến thể, đánh giá bằng evaluator chung (`uvdoc_lines_official_n25_v1`, CPU), rồi tổng hợp thành bảng so cặp.
+
+```bash
+python -m experiments.axisrefine.local_e7 --supervise --tag local_v1 --sources ../baseline_sources --device cuda
+```
+
+- **Tên thư mục cố định.** Mỗi run có tên cố định theo tag, dạng `runs/inference/ar_<biến thể>_<mô hình>_<tập>_<tag>`. Tên được rút gọn để đường dẫn không vượt 260 ký tự trên Windows, vì `cv2.imwrite` không ghi được đường dẫn dài hơn.
+- **Chạy lại để tiếp tục.** Run nào đã có `summary.json` thì bỏ qua. Run bị ngắt giữa chừng được chuyển sang `_incomplete/` rồi chạy lại. Kết quả mạng và lời giải hiệu chỉnh của từng ảnh đều được cache, nên chạy lại rất nhanh. Phần đánh giá cũng bỏ qua như vậy.
+- **`--supervise`** tự khởi động lại worker nếu nó lỗi và giữ Windows không ngủ trong lúc chạy.
+- **Theo dõi** qua `runs/experiments/axisrefine_e7_<tag>/`: `progress.log`, `state.json`, `console.log`. File `summary.md` và `<mô hình>_comparisons.csv` được ghi lại sau mỗi mô hình.
+
+**Lỗi phát hiện khi chạy thử 2 ảnh thật, đã sửa.** Phép đo đường UVDoc gọi `grid_sample` với padding bằng 0. Vì vậy pixel nào của backward map nằm ngoài [−1, 1] sẽ đọc ra màu đen và bị tính là pixel của đường thẳng. Phần hiệu chỉnh được ngoại suy ra ngoài khung trang, nên vài pixel ở mép trỏ ra ngoài ảnh nguồn.
+
+- **Mức ảnh hưởng:** với UVDoc, chỉ 0.01–0.07% số pixel nằm ngoài, nhưng đủ đẩy độ lệch lên 111–355 px.
+- **Cách sửa:** bản đồ *đã hiệu chỉnh* được kẹp vào [−1, 1], nghĩa là lấy mẫu ở mép ảnh thay vì nền đen. Tỉ lệ pixel bị kẹp được ghi vào `clamped_fraction` trong metadata.
+- **Phạm vi:** bản đồ gốc của mạng (A0–A3) không bị đụng tới.
+- **Sau khi kẹp:** số đo trở về bình thường, ví dụ ảnh 00001 với A5 đo được H 0.81, V 2.02.
+
 **Kiểm tra trên trang tổng hợp.**
 
 - **Thiết lập:** trang 1500×1900 có 26 dòng chữ giả và một đường kẻ dọc, bị uốn bằng một trường mượt đã biết. Predictor giả trả về bản đồ đồng nhất, nên toàn bộ phần uốn là phần dư mà AxisRefine phải sửa. Kết quả đo bằng độ lệch chuẩn tọa độ theo hàng/cột của bản đồ ghép, tính bằng px canvas.
@@ -428,7 +446,7 @@ Với UVDoc, `--checkpoint` là đường dẫn tới file checkpoint. Với Doc
 **Chưa làm:**
 
 - M0: shim Octave cho E0b, đường Octave cho DocUNet/DIR300, loader uvmap cho UVDoc Final.
-- Chạy thật trên GPU.
+- Kết quả E7 đầy đủ: đang chạy local trên UVDoc Benchmark với tag `local_v1`, 3 mô hình × 11 biến thể.
 - Bộ tham số chọn trên tập dev.
 
 ## 6. Thí nghiệm E7

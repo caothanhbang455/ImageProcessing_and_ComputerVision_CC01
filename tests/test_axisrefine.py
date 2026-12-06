@@ -234,6 +234,8 @@ def test_method_refines_a_bent_page(config) :
     assert result.metadata["axis_h"]["accepted"], result.metadata
     record = result.metadata["axis_h"]
     assert record["straightness_after_px"] < 0.5 * record["straightness_before_px"]
+    # Refined maps stay inside the source image (zero padding would read black for the UVDoc line metric).
+    assert "clamped_fraction" in result.metadata and np.abs(result.backward_map).max() <= 1.0
 
 
 def test_network_failure_is_reported() :

@@ -28,7 +28,7 @@ from scripts.run_method import run_method
 from ..common import REPO_ROOT, config_digest, load_experiment_config, source_version
 from ..predictors import Predictor, doctr_family_predictor, uvdoc_predictor
 from .frontend import FrontendCache
-from .method import AxisRefineMethod, Variant
+from .method import AxisRefineMethod, SolutionCache, Variant
 
 
 DEFAULT_CONFIG = REPO_ROOT / "configs/experiments/axisrefine.yaml"
@@ -56,20 +56,57 @@ def load_predictor(model_id : str, device : str, source_dir : str | None, checkp
     return doctr_family_predictor(loaded), baseline_provenance(loaded), loaded
 
 
+SHORT_NAMES = {"doctr_geotr_official" : "geotr", "docgeonet_official" : "docgeonet", "uvdoc_official" : "uvdoc",
+               "uvdoc_benchmark" : "uvbench", "uvdoc_final" : "uvfinal"}
+
+
+def variant_run_dir(output_root : Path, variant : str, model_id : str, dataset : str, stamp : str) -> Path :
+    """Short on purpose: Windows without long-path support (and cv2.imwrite) stops at 260 characters."""
+    return output_root / f"ar_{variant}_{SHORT_NAMES.get(model_id, model_id)}_{SHORT_NAMES.get(dataset, dataset)}_{stamp}"
+
+
+def completed_summary(output : Path) -> dict | None :
+    """A run is complete only once run_method wrote summary.json (it is written last)."""
+    path = output / "summary.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+
+
+def set_aside(output : Path) -> Path :
+    """Move an interrupted run out of the way (never delete it); run_method refuses to overwrite."""
+    target = output.parent / "_incomplete" / f"{output.name}__{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    output.rename(target)
+    return target
+
+
 def run_variants(records : list, predictor : Predictor, config : dict, variants : list[str], root : Path,
                  output_root : Path, cache_dir : Path | None, provenance : dict | None = None,
-                 environment : dict | None = None, stamp : str | None = None) -> list[dict] :
-    """Run each variant into its own new inference directory; returns one summary per variant."""
+                 environment : dict | None = None, stamp : str | None = None,
+                 solutions_dir : Path | None = None, resume : bool = False) -> list[dict] :
+    """Run each variant into its own inference directory; returns one summary per variant.
+
+    With ``resume`` (and a fixed ``stamp``), completed variant runs are skipped
+    and an interrupted one is set aside and rerun; the front-end and solution
+    caches make the already processed images cheap the second time.
+    """
     stamp = stamp or datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     cache = FrontendCache(cache_dir)
+    solutions = SolutionCache(solutions_dir)
     digest = config_digest(config)
     dataset = records[0].dataset.lower().replace(" ", "_")
     summaries = []
     for name in variants :
         variant = Variant.from_config(name, config)
         method_id = f"axisrefine_{name}"
-        output = output_root / f"{method_id}_{predictor.model_id}_{dataset}_{stamp}"
-        method = AxisRefineMethod(predictor, config, variant, cache)
+        output = variant_run_dir(output_root, name, predictor.model_id, dataset, stamp)
+        if (resume and output.exists()) :
+            done = completed_summary(output)
+            if (done is not None) :
+                summaries.append({"variant" : name, "resumed" : "skipped_complete", **done})
+                print(f"[{name}] already complete: {output}", flush=True)
+                continue
+            print(f"[{name}] interrupted run set aside: {set_aside(output)}", flush=True)
+        method = AxisRefineMethod(predictor, config, variant, cache, solutions)
         summary = run_method(records, method, root, output, method_id,
                              config={"axisrefine" : config, "config_sha256" : digest, "variant" : name,
                                      "model_id" : predictor.model_id},

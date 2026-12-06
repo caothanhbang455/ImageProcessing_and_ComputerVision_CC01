@@ -15,6 +15,12 @@ after a crash, a reboot or a closed laptop:
 and on Windows asks the OS not to sleep while it runs. Progress goes to
 ``<work>/progress.log`` and ``<work>/state.json``.
 
+A variant whose evaluation is complete is never run again, so the bulky
+inference runs and network caches may live on scratch disk
+(``--inference-root``, ``--cache-dir``) while the evaluations, the solution
+cache and the tables stay under ``--root`` (Colab: Drive holds the small,
+durable part; ``/content`` the rest, which is rebuilt from the solution cache).
+
 Example::
 
     python -m experiments.axisrefine.local_e7 --supervise --tag local_v1 \\
@@ -77,15 +83,23 @@ def evaluation_dir(root : Path, inference_run : Path) -> Path :
     return root / "runs/evaluation" / f"{inference_run.name}__lines"
 
 
+def evaluated(root : Path, inference_run : Path) -> bool :
+    return (evaluation_dir(root, inference_run) / "metrics/summary.csv").is_file()
+
+
 def evaluate_run(root : Path, inference_run : Path, progress : Progress, device : str) -> Path :
     from evaluation.runner import evaluate_inference_run
     output = evaluation_dir(root, inference_run)
-    if ((output / "metrics/summary.csv").is_file()) :
+    if (evaluated(root, inference_run)) :
         return output
     if (output.exists()) :
         progress.log(f"interrupted evaluation set aside: {set_aside(output)}")
     progress.log(f"evaluate {inference_run.name}")
     evaluate_inference_run(root, inference_run, PROTOCOL, output, device=device)
+    # Keep the gate counts next to the evaluation: the inference run may live on scratch disk.
+    gates = progress.state.get("gate_stats", {})
+    gates[inference_run.name] = gate_stats(inference_run)
+    progress.set("gate_stats", gates)
     return output
 
 
@@ -125,7 +139,7 @@ def summarize(root : Path, work : Path, config : dict, runs : dict[str, dict[str
                 continue
             h = np.mean(list(tables[name].get("horizontal_line_std_px", {}).values()) or [np.nan])
             v = np.mean(list(tables[name].get("vertical_line_std_px", {}).values()) or [np.nan])
-            g = gate_stats(variants[name])
+            g = progress.state.get("gate_stats", {}).get(variants[name].name) or gate_stats(variants[name])
             lines.append(f"| {name} | {h:.3f} | {v:.3f} | {g['refined']}/{g['n']} | {g['accepted_h']} | {g['accepted_v']} |")
         lines += ["", "| Comparison | Metric | Δ mean | Δ median | better | harm | p (Holm) |", "|---|---|---:|---:|---:|---:|---:|"]
         for r in rows :
@@ -153,22 +167,23 @@ def worker(args : argparse.Namespace) -> int :
     if (args.limit) :
         records = records[: args.limit]
     dataset = records[0].dataset.lower().replace(" ", "_")
-    output_root = root / "runs/inference"
-    cache_dir = root / "runs/experiments/axisrefine_cache" / args.dataset
-    solutions_dir = root / "runs/experiments/axisrefine_solutions" / args.dataset
+    output_root = Path(args.inference_root) if args.inference_root else root / "runs/inference"
+    cache_dir = Path(args.cache_dir) if args.cache_dir else root / "runs/experiments/axisrefine_cache" / args.dataset
+    solutions_dir = Path(args.solutions_dir) if args.solutions_dir else root / "runs/experiments/axisrefine_solutions" / args.dataset
     sources = Path(args.sources).resolve()
-    progress.log(f"start: models={models} variants={variants} images={len(records)} tag={args.tag}")
+    progress.log(f"start: models={models} variants={variants} images={len(records)} tag={args.tag} device={args.device}")
     runs : dict[str, dict[str, Path]] = {}
     for model in models :
         runs[model] = {v : variant_run_dir(output_root, v, model, dataset, args.tag) for v in variants}
-        if (all(completed_summary(path) for path in runs[model].values())) :
-            progress.log(f"{model}: inference already complete")
+        pending = [v for v, path in runs[model].items() if not evaluated(root, path)]
+        if (all(completed_summary(runs[model][v]) for v in pending)) :
+            progress.log(f"{model}: nothing to infer ({len(variants) - len(pending)}/{len(variants)} variants already evaluated)")
         else :
             checkpoint = None if model == "uvdoc_official" else str(root / "checkpoints" / model)
             predictor, provenance, loaded = load_predictor(model, args.device, str(sources / model), checkpoint)
             progress.log(f"{model}: model loaded")
             try :
-                summaries = run_variants(records, predictor, config, variants, root, output_root, cache_dir, provenance,
+                summaries = run_variants(records, predictor, config, pending, root, output_root, cache_dir, provenance,
                                          {"device" : args.device, "runner" : "local_e7"}, stamp=args.tag,
                                          solutions_dir=solutions_dir, resume=True)
             finally :
@@ -217,6 +232,9 @@ def main() -> int :
     parser.add_argument("--sources", required=True, help="Folder with the pinned upstream checkouts, one per model id")
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--eval-device", default="cpu")
+    parser.add_argument("--inference-root", default=None, help="Default: <root>/runs/inference (bulky; may be scratch)")
+    parser.add_argument("--cache-dir", default=None, help="Network-output cache; default under <root>/runs/experiments")
+    parser.add_argument("--solutions-dir", default=None, help="Refinement-solution cache (small); default under <root>/runs/experiments")
     parser.add_argument("--supervise", action="store_true")
     parser.add_argument("--max-restarts", type=int, default=20)
     parser.add_argument("--restart-delay", type=int, default=60)
